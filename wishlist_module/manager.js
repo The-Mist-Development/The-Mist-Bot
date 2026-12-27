@@ -251,6 +251,11 @@ async function gamePriceSync() {
                         log(`[WISHLIST][DEBUG] Game ${gameid} has a new discount of ${response.price_overview.discount_percent}%. OldPrice: ${oldPrice}, New Price: ${response.price_overview.final}`);
                         // Make further API request to get the game's info.
                         let gamedata = await steam.getGameInfo(gameid);
+                        // Notifications use the detail response, which can differ from the bulk price check.
+                        if (!(gamedata?.price_overview?.discount_percent > 0)) {
+                            log(`[WISHLIST][DEBUG] Skipping game ${gameid}: game details did not confirm the discount.`);
+                            continue;
+                        }
                         console.log(`[WISHLIST][DEBUG] Got the game info for game ${gamedata.name} (${gamedata.steam_appid})`);
                         gamesObj[gameid] = {...gamedata}
                     }
