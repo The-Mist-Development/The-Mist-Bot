@@ -243,33 +243,32 @@ module.exports = {
             });
         });
     },
-    w_updateGame(gameId, price) {
-
-        // Internal function declaration
-        const insertIntoGames = (gameId, price, resolve, reject) => {
-            dbClient.query("INSERT INTO wishlist_games (gameid, lastprice) VALUES ($1, $2)", [gameId, price], function (error, results) {
-                if (error) reject(error);
-                resolve(-1);
-            });
-        }
-        const updateGames = (gameId, price, oldPrice, resolve, reject) => {
-            dbClient.query("UPDATE wishlist_games SET lastprice = $1 WHERE gameid = $2", [price, gameId], function (error, results) {
-                if (error) reject(error);
-                resolve(parseInt(oldPrice));
-            });
+    async w_updateGame(gameId, price) {
+        const result = await dbClient.query(
+            "SELECT lastprice FROM wishlist_games WHERE gameid = $1", [gameId]
+        );
+        if (result.rowCount === 0) {
+            await dbClient.query(
+                "INSERT INTO wishlist_games (gameid, lastprice) VALUES ($1, $2) ON CONFLICT (gameid) DO NOTHING",
+                [gameId, price]
+            );
+            return -1;
         }
 
-        return new Promise((resolve, reject) => {
-            dbClient.query("SELECT * FROM wishlist_games WHERE gameid = $1", [gameId], function (error, results) {
-                if (error) reject(error);
-                if (results.rowCount < 1) {
-                    insertIntoGames(gameId, price, resolve, reject);
-                }
-                else {
-                    updateGames(gameId, price, results.rows[0]["lastprice"], resolve, reject);
-                }
-            });
-        });
+        const previous = result.rows[0].lastprice;
+        if (previous === String(price)) return parseInt(previous);
+
+        // Only the sync that replaces this exact price may announce the drop.
+        const update = await dbClient.query(
+            "UPDATE wishlist_games SET lastprice = $1 WHERE gameid = $2 AND lastprice IS NOT DISTINCT FROM $3",
+            [price, gameId, previous]
+        );
+        if (update.rowCount === 0) {
+            console.log(`[WISHLIST][DEBUG] Skipped stale price update for game ${gameId}: ${previous} -> ${price}`);
+            // Report no change to the caller rather than replaying a stale discount.
+            return Number(price);
+        }
+        return parseInt(previous);
     },
     w_recordFailedDM(discordId) {
         return new Promise((resolve, reject) => {
